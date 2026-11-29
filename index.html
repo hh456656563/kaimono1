@@ -12,6 +12,7 @@
 <!-- v5 2026-11-23: パスワード画面（ハッシュ式・手軽な式）追加 / 土台はリポジトリ版v4（写真JAN読み取り強化版） -->
 <!-- v6 2026-11-23: 一括Muse依頼ボタン / 編集画面で価格の編集・削除（updatePrice追加） / 依頼文に商品画像URLの書き戻しを追加 -->
 <!-- v7 2026-11-23: 一括依頼を選択式に（初期チェックは価格なし・未依頼のみ） / カード間隔を詰める / 商品名だけの商品の依頼文を明確化 -->
+<!-- v13 2026-11-29: 店舗は登録しなくても登録可能に（価格追加・商品追加の店名を自由入力＋候補表示に変更。買った店・価格編集は元から自由入力） -->
 <!-- v12 2026-11-28: 起動時に version.json をキャッシュなしで確認し、版数が違えば新しいURLで開き直す（ホーム画面アプリでも自動で最新版に切替） / トップバーに版数を表示 / 更新ボタンも同じ確認をしてから読み直す -->
 <!-- v11.1 2026-11-28: 一括ボタン（巡回・画像・URL取得・全解除）を一番上の行（トップバー）へ移動し、行数を削減 -->
 <!-- v11 2026-11-28: 選択を端末に保存して維持（開き直しても・コピーしても消えない） / 選択は巡回・画像・URLから取得で共通、一括ボタンは3種類 / 画像枠ボタンも選択式に -->
@@ -344,7 +345,7 @@ details.gascode pre{white-space:pre-wrap;word-break:break-all;font-size:11px;bac
     </div>
     <div id="addPriceWrap">
       <div class="field" style="margin-bottom:6px"><label>最初の価格 <span class="opt">（任意・店舗と価格を入れると一緒に登録されます）</span></label></div>
-      <div class="field"><label>店名</label><select id="fStore"></select>
+      <div class="field"><label>店名</label><input id="fStore" list="storeList" placeholder="店名を入力（登録済みの店からも選べます・登録しなくてもOK）" autocomplete="off">
         <div class="storereg"><input id="fStoreNew" placeholder="新しい店舗名" autocomplete="off"><button class="btn sm" id="fStoreAdd" type="button">店舗を登録</button><button class="btn sm danger" id="fStoreDel" type="button">店舗を削除</button></div>
       </div>
       <div class="rowps">
@@ -377,7 +378,7 @@ details.gascode pre{white-space:pre-wrap;word-break:break-all;font-size:11px;bac
     <button class="iconbtn x" data-close="priceOverlay" type="button" aria-label="閉じる">✕</button>
     <h2>価格を追加</h2>
     <div class="desc" id="priceForName"></div>
-    <div class="field"><label>店名</label><select id="pStore"></select><div class="storereg"><input id="pStoreNew" placeholder="新しい店舗名" autocomplete="off"><button class="btn sm" id="pStoreAdd" type="button">店舗を登録</button><button class="btn sm danger" id="pStoreDel" type="button">店舗を削除</button></div></div>
+    <div class="field"><label>店名</label><input id="pStore" list="storeList" placeholder="店名を入力（登録済みの店からも選べます・登録しなくてもOK）" autocomplete="off"><div class="storereg"><input id="pStoreNew" placeholder="新しい店舗名" autocomplete="off"><button class="btn sm" id="pStoreAdd" type="button">店舗を登録</button><button class="btn sm danger" id="pStoreDel" type="button">店舗を削除</button></div></div>
     <div class="rowps">
       <div class="field fprice"><label>価格（円）</label><input id="pPrice" type="number" inputmode="numeric" min="0" placeholder="1980"></div>
       <div class="field fship"><label>送料（円）</label><input id="pShipping" type="number" inputmode="numeric" min="0" placeholder="0"></div>
@@ -686,7 +687,7 @@ document.getElementById("productSaveBtn").addEventListener("click", function(){
   var web=document.getElementById("fWebImage").value.trim();
   var url=document.getElementById("fUrl").value.trim();
   if(!jan && !name && !url && !pendingPhotoDataUrl && !pendingPhotoKeep){ showProductErr("JAN・商品名・商品URL・写真のどれか1つは入れてください。"); return; }
-  if(!editingProductId && document.getElementById("fPrice").value!=="" && !document.getElementById("fStore").value){ showProductErr("価格を入れる場合は店舗も選んでください（新しい店舗は「店舗を登録」から）。"); return; }
+  if(!editingProductId && document.getElementById("fPrice").value!=="" && !document.getElementById("fStore").value){ showProductErr("価格を入れる場合は店舗も入れてください（登録済みの店からも選べます）。"); return; }
   var btn=this; btn.disabled=true; btn.innerHTML='<span class="spin"></span> 保存中…';
   var done=function(){ btn.disabled=false; btn.textContent=editingProductId?"保存する":"登録する"; };
   if(editingProductId){
@@ -1392,16 +1393,10 @@ function storeOptions(){
   state.prices.forEach(function(pr){ if(pr.store && out.indexOf(pr.store)<0) out.push(pr.store); });
   return out;
 }
-function fillStoreSelect(sel){
-  if(!sel) return;
-  var cur=sel.value;
-  var opts=storeOptions();
-  sel.innerHTML='<option value="">選んでください</option>'+opts.map(function(st){ return '<option value="'+esc(st)+'">'+esc(st)+'</option>'; }).join("");
-  if(cur && opts.indexOf(cur)>=0) sel.value=cur;
-}
 function fillAllStoreSelects(){
-  fillStoreSelect(document.getElementById("fStore"));
-  fillStoreSelect(document.getElementById("pStore"));
+  var dl=document.getElementById("storeList");
+  if(!dl) return;
+  dl.innerHTML=storeOptions().map(function(st){ return '<option value="'+esc(st)+'"></option>'; }).join("");
 }
 function registerStore(inputId, selId){
   var inp=document.getElementById(inputId);
@@ -1442,7 +1437,7 @@ document.getElementById("pStoreDel").addEventListener("click", function(){
 });
 
 /* ========= 版数チェック（ホーム画面アプリのキャッシュ対策） ========= */
-var APP_VERSION="v12";
+var APP_VERSION="v13";
 function checkVersion(manual){
   fetch("version.json?t=" + Date.now(), {cache:"no-store"}).then(function(r){ return r.json(); }).then(function(j){
     if(j && j.version && j.version!==APP_VERSION){
