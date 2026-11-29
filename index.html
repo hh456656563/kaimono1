@@ -12,6 +12,7 @@
 <!-- v5 2026-11-23: パスワード画面（ハッシュ式・手軽な式）追加 / 土台はリポジトリ版v4（写真JAN読み取り強化版） -->
 <!-- v6 2026-11-23: 一括Muse依頼ボタン / 編集画面で価格の編集・削除（updatePrice追加） / 依頼文に商品画像URLの書き戻しを追加 -->
 <!-- v7 2026-11-23: 一括依頼を選択式に（初期チェックは価格なし・未依頼のみ） / カード間隔を詰める / 商品名だけの商品の依頼文を明確化 -->
+<!-- v15 2026-11-29: 店舗の削除を常にできるようにした（価格記録にだけある店舗や初期店舗は「登録店舗ではありません」で削除できなかった）。削除はマスタ除去＋非表示リスト入りで、選択肢から消える。再登録・再使用で戻る -->
 <!-- v14 2026-11-29: 店名欄を選択式に戻した（iPad Safariで datalist の候補が出ず登録済み店舗を選べなかったため）。選択肢の最後に「直接入力（登録しない）」を入れ、選んだ時だけ自由入力欄を出す。価格追加・商品追加・買った店の3か所を統一 -->
 <!-- v13 2026-11-29: 店舗は登録しなくても登録可能に（価格追加・商品追加の店名を自由入力＋候補表示に変更。買った店・価格編集は元から自由入力） -->
 <!-- v12 2026-11-28: 起動時に version.json をキャッシュなしで確認し、版数が違えば新しいURLで開き直す（ホーム画面アプリでも自動で最新版に切替） / トップバーに版数を表示 / 更新ボタンも同じ確認をしてから読み直す -->
@@ -710,6 +711,7 @@ document.getElementById("productSaveBtn").addEventListener("click", function(){
       return mutate({action:"addProduct", product:p2}, function(){ state.products.push(p2); });
     }).then(function(){
       if(initStore && initPrice!=="" && !isNaN(Number(initPrice))){
+        unhideStore(initStore);
         var pr0={ id:uid(), productId:prod.id, store:initStore, price:Number(initPrice), shipping:Number(initShip||0), url:url, checkedAt:todayStr() };
         return mutate({action:"addPrice", price:pr0}, function(){ state.prices.push(pr0); }).then(function(){ return true; });
       }
@@ -823,6 +825,7 @@ function armDelete(btn, msg){
 /* ========= 価格保存 ========= */
 document.getElementById("priceSaveBtn").addEventListener("click", function(){
   var store=storeValueOf(document.getElementById("pStore"));
+  if(store) unhideStore(store);
   var price=Number(document.getElementById("pPrice").value);
   var shipping=Number(document.getElementById("pShipping").value||0);
   if(!store){ toast("店名を入れてください"); return; }
@@ -836,6 +839,7 @@ document.getElementById("priceSaveBtn").addEventListener("click", function(){
 document.getElementById("buySaveBtn").addEventListener("click", function(){
   var p=state.products.find(function(x){ return x.id===buyTargetId; }); if(!p) return;
   var store=storeValueOf(document.getElementById("bStore"));
+  if(store) unhideStore(store);
   var amount=Number(document.getElementById("bAmount").value);
   var date=document.getElementById("bDate").value||todayStr();
   if(!store){ toast("買った店を入れてください"); return; }
@@ -1386,9 +1390,20 @@ function storeMaster(){
   return DEFAULT_STORES.slice();
 }
 function saveStoreMaster(m){ try{ localStorage.setItem(STORE_KEY, JSON.stringify(m)); }catch(e){} }
+var HIDDEN_STORE_KEY="wishlist_price_stores_hidden_v1";
+function hiddenStores(){
+  try{ var h=JSON.parse(localStorage.getItem(HIDDEN_STORE_KEY)||"[]"); if(Array.isArray(h)) return h; }catch(e){}
+  return [];
+}
+function saveHiddenStores(h){ try{ localStorage.setItem(HIDDEN_STORE_KEY, JSON.stringify(h)); }catch(e){} }
+function unhideStore(name){
+  var h=hiddenStores();
+  if(h.indexOf(name)>=0) saveHiddenStores(h.filter(function(x){ return x!==name; }));
+}
 function storeOptions(){
-  var out=storeMaster();
-  state.prices.forEach(function(pr){ if(pr.store && out.indexOf(pr.store)<0) out.push(pr.store); });
+  var hidden=hiddenStores();
+  var out=storeMaster().filter(function(st){ return hidden.indexOf(st)<0; });
+  state.prices.forEach(function(pr){ if(pr.store && out.indexOf(pr.store)<0 && hidden.indexOf(pr.store)<0) out.push(pr.store); });
   return out;
 }
 var DIRECT_STORE="__direct__";
@@ -1434,6 +1449,7 @@ function registerStore(inputId, selId){
   var inp=document.getElementById(inputId);
   var name=(inp.value||"").trim();
   if(!name){ toast("店舗名を入れてください"); return; }
+  unhideStore(name);
   var m=storeMaster();
   if(m.indexOf(name)<0){ m.push(name); saveStoreMaster(m); }
   inp.value="";
@@ -1447,12 +1463,14 @@ document.getElementById("pStoreAdd").addEventListener("click", function(){ regis
 function deleteStore(selId){
   var sel=document.getElementById(selId);
   var name=sel?sel.value:"";
-  if(!name){ toast("削除する店舗を選んでください"); return false; }
+  if(!name || name===DIRECT_STORE){ toast("削除する店舗を選んでください"); return false; }
   var m=storeMaster();
-  if(m.indexOf(name)<0){ toast("その店舗は価格記録にあるだけで、登録店舗ではありません"); return false; }
-  saveStoreMaster(m.filter(function(x){ return x!==name; }));
+  if(m.indexOf(name)>=0) saveStoreMaster(m.filter(function(x){ return x!==name; }));
+  var h=hiddenStores();
+  if(h.indexOf(name)<0){ h.push(name); saveHiddenStores(h); }
+  if(sel) sel.value="";
   fillAllStoreSelects();
-  toast("店舗「"+name+"」を登録から削除しました");
+  toast("店舗「"+name+"」を一覧から削除しました");
   return true;
 }
 document.getElementById("fStoreDel").addEventListener("click", function(){
@@ -1469,7 +1487,7 @@ document.getElementById("pStoreDel").addEventListener("click", function(){
 });
 
 /* ========= 版数チェック（ホーム画面アプリのキャッシュ対策） ========= */
-var APP_VERSION="v14";
+var APP_VERSION="v15";
 function checkVersion(manual){
   fetch("version.json?t=" + Date.now(), {cache:"no-store"}).then(function(r){ return r.json(); }).then(function(j){
     if(j && j.version && j.version!==APP_VERSION){
