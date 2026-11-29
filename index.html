@@ -12,6 +12,7 @@
 <!-- v5 2026-11-23: パスワード画面（ハッシュ式・手軽な式）追加 / 土台はリポジトリ版v4（写真JAN読み取り強化版） -->
 <!-- v6 2026-11-23: 一括Muse依頼ボタン / 編集画面で価格の編集・削除（updatePrice追加） / 依頼文に商品画像URLの書き戻しを追加 -->
 <!-- v7 2026-11-23: 一括依頼を選択式に（初期チェックは価格なし・未依頼のみ） / カード間隔を詰める / 商品名だけの商品の依頼文を明確化 -->
+<!-- v14 2026-11-29: 店名欄を選択式に戻した（iPad Safariで datalist の候補が出ず登録済み店舗を選べなかったため）。選択肢の最後に「直接入力（登録しない）」を入れ、選んだ時だけ自由入力欄を出す。価格追加・商品追加・買った店の3か所を統一 -->
 <!-- v13 2026-11-29: 店舗は登録しなくても登録可能に（価格追加・商品追加の店名を自由入力＋候補表示に変更。買った店・価格編集は元から自由入力） -->
 <!-- v12 2026-11-28: 起動時に version.json をキャッシュなしで確認し、版数が違えば新しいURLで開き直す（ホーム画面アプリでも自動で最新版に切替） / トップバーに版数を表示 / 更新ボタンも同じ確認をしてから読み直す -->
 <!-- v11.1 2026-11-28: 一括ボタン（巡回・画像・URL取得・全解除）を一番上の行（トップバー）へ移動し、行数を削減 -->
@@ -345,7 +346,7 @@ details.gascode pre{white-space:pre-wrap;word-break:break-all;font-size:11px;bac
     </div>
     <div id="addPriceWrap">
       <div class="field" style="margin-bottom:6px"><label>最初の価格 <span class="opt">（任意・店舗と価格を入れると一緒に登録されます）</span></label></div>
-      <div class="field"><label>店名</label><input id="fStore" list="storeList" placeholder="店名を入力（登録済みの店からも選べます・登録しなくてもOK）" autocomplete="off">
+      <div class="field"><label>店名</label><select id="fStore"></select><input id="fStoreFree" placeholder="店舗名を入力（登録されません）" autocomplete="off" style="display:none;margin-top:6px">
         <div class="storereg"><input id="fStoreNew" placeholder="新しい店舗名" autocomplete="off"><button class="btn sm" id="fStoreAdd" type="button">店舗を登録</button><button class="btn sm danger" id="fStoreDel" type="button">店舗を削除</button></div>
       </div>
       <div class="rowps">
@@ -378,7 +379,7 @@ details.gascode pre{white-space:pre-wrap;word-break:break-all;font-size:11px;bac
     <button class="iconbtn x" data-close="priceOverlay" type="button" aria-label="閉じる">✕</button>
     <h2>価格を追加</h2>
     <div class="desc" id="priceForName"></div>
-    <div class="field"><label>店名</label><input id="pStore" list="storeList" placeholder="店名を入力（登録済みの店からも選べます・登録しなくてもOK）" autocomplete="off"><div class="storereg"><input id="pStoreNew" placeholder="新しい店舗名" autocomplete="off"><button class="btn sm" id="pStoreAdd" type="button">店舗を登録</button><button class="btn sm danger" id="pStoreDel" type="button">店舗を削除</button></div></div>
+    <div class="field"><label>店名</label><select id="pStore"></select><input id="pStoreFree" placeholder="店舗名を入力（登録されません）" autocomplete="off" style="display:none;margin-top:6px"><div class="storereg"><input id="pStoreNew" placeholder="新しい店舗名" autocomplete="off"><button class="btn sm" id="pStoreAdd" type="button">店舗を登録</button><button class="btn sm danger" id="pStoreDel" type="button">店舗を削除</button></div></div>
     <div class="rowps">
       <div class="field fprice"><label>価格（円）</label><input id="pPrice" type="number" inputmode="numeric" min="0" placeholder="1980"></div>
       <div class="field fship"><label>送料（円）</label><input id="pShipping" type="number" inputmode="numeric" min="0" placeholder="0"></div>
@@ -397,7 +398,7 @@ details.gascode pre{white-space:pre-wrap;word-break:break-all;font-size:11px;bac
     <div class="desc" id="buyForName"></div>
     <div class="note" id="buyCheapestNote" style="display:none"></div>
     <div class="field"><label>購入日</label><input id="bDate" type="date"></div>
-    <div class="field"><label>買った店</label><input id="bStore" list="storeList" placeholder="店名を入力（記録済みの店からも選べます）" autocomplete="off"><datalist id="storeList"></datalist></div>
+    <div class="field"><label>買った店</label><select id="bStore"></select><input id="bStoreFree" placeholder="店舗名を入力（登録されません）" autocomplete="off" style="display:none;margin-top:6px"></div>
     <div class="field"><label>支払金額（円）</label><input id="bAmount" type="number" inputmode="numeric" min="0" placeholder="実際に払った合計"></div>
     <button class="btn primary block" id="buySaveBtn" type="button" style="min-height:42px">購入履歴に移す</button>
   </div>
@@ -655,7 +656,7 @@ function resetProductForm(){
   document.getElementById("fPrice").value=""; document.getElementById("fShipping").value="";
   var fsn=document.getElementById("fStoreNew"); if(fsn) fsn.value="";
   fillAllStoreSelects();
-  var fs=document.getElementById("fStore"); if(fs) fs.value="";
+  var fs=document.getElementById("fStore"); if(fs) setStoreField(fs, "");
   document.getElementById("editPricesWrap").style.display="none"; document.getElementById("editPricesList").innerHTML="";
   document.getElementById("photoPrevWrap").style.display="none";
   document.getElementById("photoRemoveBtn").style.display="none";
@@ -687,7 +688,7 @@ document.getElementById("productSaveBtn").addEventListener("click", function(){
   var web=document.getElementById("fWebImage").value.trim();
   var url=document.getElementById("fUrl").value.trim();
   if(!jan && !name && !url && !pendingPhotoDataUrl && !pendingPhotoKeep){ showProductErr("JAN・商品名・商品URL・写真のどれか1つは入れてください。"); return; }
-  if(!editingProductId && document.getElementById("fPrice").value!=="" && !document.getElementById("fStore").value){ showProductErr("価格を入れる場合は店舗も入れてください（登録済みの店からも選べます）。"); return; }
+  if(!editingProductId && document.getElementById("fPrice").value!=="" && !storeValueOf(document.getElementById("fStore"))){ showProductErr("価格を入れる場合は店舗も入れてください（登録済みの店からも選べます）。"); return; }
   var btn=this; btn.disabled=true; btn.innerHTML='<span class="spin"></span> 保存中…';
   var done=function(){ btn.disabled=false; btn.textContent=editingProductId?"保存する":"登録する"; };
   if(editingProductId){
@@ -702,7 +703,7 @@ document.getElementById("productSaveBtn").addEventListener("click", function(){
     .catch(function(e){ showProductErr("保存に失敗しました："+e.message); }).then(done);
   } else {
     var prod={ id:uid(), jan:jan, name:name, url:url, memo:memo, photoUrl:"", webImageUrl:web, status:"want", createdAt:todayStr() };
-    var initStore=document.getElementById("fStore").value;
+    var initStore=storeValueOf(document.getElementById("fStore"));
     var initPrice=document.getElementById("fPrice").value;
     var initShip=document.getElementById("fShipping").value;
     uploadPhotoIfNeeded(prod).then(function(p2){
@@ -792,7 +793,7 @@ document.getElementById("listArea").addEventListener("click", function(e){
     priceTargetId=pid;
     document.getElementById("priceForName").textContent="対象："+(p.name||"（商品名は調査待ち）");
     fillAllStoreSelects();
-    document.getElementById("pStore").value=""; document.getElementById("pPrice").value="";
+    setStoreField(document.getElementById("pStore"), ""); document.getElementById("pPrice").value="";
     document.getElementById("pShipping").value=""; document.getElementById("pUrl").value="";
     document.getElementById("pDate").value=todayStr();
     openOverlay("priceOverlay");
@@ -803,12 +804,9 @@ document.getElementById("listArea").addEventListener("click", function(e){
     document.getElementById("buyForName").textContent="対象："+(p.name||"（商品名は調査待ち）");
     var note=document.getElementById("buyCheapestNote");
     if(ch){ note.style.display=""; note.textContent="送料込み最安は "+ch.store+" の "+yen(total(ch))+" でした。店と金額に最初から入っています（実際に払った額に直せます）。";
-      document.getElementById("bStore").value=ch.store; document.getElementById("bAmount").value=total(ch);
-    } else { note.style.display="none"; document.getElementById("bStore").value=""; document.getElementById("bAmount").value=""; }
+      setStoreField(document.getElementById("bStore"), ch.store); document.getElementById("bAmount").value=total(ch);
+    } else { note.style.display="none"; setStoreField(document.getElementById("bStore"), ""); document.getElementById("bAmount").value=""; }
     document.getElementById("bDate").value=todayStr();
-    var dl=document.getElementById("storeList");
-    var stores=[]; pricesOf(pid).forEach(function(x){ if(stores.indexOf(x.store)<0) stores.push(x.store); });
-    dl.innerHTML=stores.map(function(s){ return '<option value="'+esc(s)+'">'; }).join("");
     openOverlay("buyOverlay");
   }
 });
@@ -824,7 +822,7 @@ function armDelete(btn, msg){
 
 /* ========= 価格保存 ========= */
 document.getElementById("priceSaveBtn").addEventListener("click", function(){
-  var store=document.getElementById("pStore").value.trim();
+  var store=storeValueOf(document.getElementById("pStore"));
   var price=Number(document.getElementById("pPrice").value);
   var shipping=Number(document.getElementById("pShipping").value||0);
   if(!store){ toast("店名を入れてください"); return; }
@@ -837,7 +835,7 @@ document.getElementById("priceSaveBtn").addEventListener("click", function(){
 /* ========= 買った保存 ========= */
 document.getElementById("buySaveBtn").addEventListener("click", function(){
   var p=state.products.find(function(x){ return x.id===buyTargetId; }); if(!p) return;
-  var store=document.getElementById("bStore").value.trim();
+  var store=storeValueOf(document.getElementById("bStore"));
   var amount=Number(document.getElementById("bAmount").value);
   var date=document.getElementById("bDate").value||todayStr();
   if(!store){ toast("買った店を入れてください"); return; }
@@ -1393,11 +1391,45 @@ function storeOptions(){
   state.prices.forEach(function(pr){ if(pr.store && out.indexOf(pr.store)<0) out.push(pr.store); });
   return out;
 }
-function fillAllStoreSelects(){
-  var dl=document.getElementById("storeList");
-  if(!dl) return;
-  dl.innerHTML=storeOptions().map(function(st){ return '<option value="'+esc(st)+'"></option>'; }).join("");
+var DIRECT_STORE="__direct__";
+function fillStoreSelect(sel){
+  if(!sel) return;
+  var cur=sel.value;
+  var opts=storeOptions();
+  sel.innerHTML='<option value="">選んでください</option>'+opts.map(function(st){ return '<option value="'+esc(st)+'">'+esc(st)+'</option>'; }).join("")+'<option value="'+DIRECT_STORE+'">直接入力（登録しない）</option>';
+  if(cur===DIRECT_STORE || (cur && opts.indexOf(cur)>=0)) sel.value=cur;
+  syncStoreFree(sel);
 }
+function fillAllStoreSelects(){
+  fillStoreSelect(document.getElementById("fStore"));
+  fillStoreSelect(document.getElementById("pStore"));
+  fillStoreSelect(document.getElementById("bStore"));
+}
+function syncStoreFree(sel){
+  var free=document.getElementById(sel.id+"Free");
+  if(free) free.style.display=(sel.value===DIRECT_STORE)?"":"none";
+}
+function storeValueOf(sel){
+  if(!sel) return "";
+  if(sel.value===DIRECT_STORE){
+    var free=document.getElementById(sel.id+"Free");
+    return free?free.value.trim():"";
+  }
+  return (sel.value||"").trim();
+}
+function setStoreField(sel, name){
+  if(!sel) return;
+  var free=document.getElementById(sel.id+"Free");
+  if(free) free.value="";
+  if(!name){ sel.value=""; }
+  else if(storeOptions().indexOf(name)>=0){ sel.value=name; }
+  else { sel.value=DIRECT_STORE; if(free) free.value=name; }
+  syncStoreFree(sel);
+}
+["fStore","pStore","bStore"].forEach(function(id){
+  var sel=document.getElementById(id);
+  if(sel) sel.addEventListener("change", function(){ syncStoreFree(sel); });
+});
 function registerStore(inputId, selId){
   var inp=document.getElementById(inputId);
   var name=(inp.value||"").trim();
@@ -1407,7 +1439,7 @@ function registerStore(inputId, selId){
   inp.value="";
   fillAllStoreSelects();
   var sel=document.getElementById(selId);
-  if(sel) sel.value=name;
+  if(sel) setStoreField(sel, name);
   toast("店舗「"+name+"」を登録しました");
 }
 document.getElementById("fStoreAdd").addEventListener("click", function(){ registerStore("fStoreNew","fStore"); });
@@ -1425,19 +1457,19 @@ function deleteStore(selId){
 }
 document.getElementById("fStoreDel").addEventListener("click", function(){
   var sel=document.getElementById("fStore");
-  if(!sel.value){ toast("削除する店舗を選んでください"); return; }
+  if(!sel.value || sel.value===DIRECT_STORE){ toast("削除する店舗を選んでください"); return; }
   if(!armDelete(this, "店舗「"+sel.value+"」を登録から削除しますか？")) return;
   deleteStore("fStore");
 });
 document.getElementById("pStoreDel").addEventListener("click", function(){
   var sel=document.getElementById("pStore");
-  if(!sel.value){ toast("削除する店舗を選んでください"); return; }
+  if(!sel.value || sel.value===DIRECT_STORE){ toast("削除する店舗を選んでください"); return; }
   if(!armDelete(this, "店舗「"+sel.value+"」を登録から削除しますか？")) return;
   deleteStore("pStore");
 });
 
 /* ========= 版数チェック（ホーム画面アプリのキャッシュ対策） ========= */
-var APP_VERSION="v13";
+var APP_VERSION="v14";
 function checkVersion(manual){
   fetch("version.json?t=" + Date.now(), {cache:"no-store"}).then(function(r){ return r.json(); }).then(function(j){
     if(j && j.version && j.version!==APP_VERSION){
