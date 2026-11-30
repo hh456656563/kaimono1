@@ -217,7 +217,7 @@ details.gascode pre{white-space:pre-wrap;word-break:break-all;font-size:11px;bac
 <div id="passGate">
   <div class="box">
     <h2>欲しい商品・最安値メモ</h2>
-    <p>パスワードを入れてください</p>
+    <p>パスワードを入れるとGASに自動接続します</p>
     <input type="password" id="gatePw" autocomplete="current-password">
     <label><input type="checkbox" id="gateRemember" checked> この端末では次回から自動で開く</label>
     <button type="button" id="gateBtn">開く</button>
@@ -228,42 +228,128 @@ details.gascode pre{white-space:pre-wrap;word-break:break-all;font-size:11px;bac
 "use strict";
 (function(){
   var PASS_HASH = "pbkdf2$210000$+xCWpHOFP+tqc6znUuczxA==$R33zpXqqXgI4EUplrlFGNhvKsNWQotKt2eoygANdcF8=";
-  var KEY = "kaimono_gate_ok_v1";
+  var TOKEN = "ENC1:Xn0WVqKo3gTdQsm1YPRdf9y9704r0q3esg1OQQr8kPt6B5YIjXr4sNJKfgB28YiqxVxFwP7kaVDqTeYYPwEsYLcIsI1kicJuMYOSbFxKfT91npOKC7W2rZTZtyRhgXb5xS4dnU3-BWKucjvyN-u9at2U4u7QecUgFnQ19e62mPKd3QG3DKQ8XJIH_q7aobvJBrn4MjDsnjVVSwhX";
+  var REMEMBER_KEY = "kaimono_gate_ok_v1";
+  var MODE_KEY = "kaimono_gas_mode_v1";
+  var LEGACY_GAS_KEY = "wishlist_price_gas_url_v1";
+  var gate = document.getElementById("passGate");
+  var resolveReady;
+  window.kaimonoGateReady = new Promise(function(resolve){ resolveReady=resolve; });
+  window.kaimonoGasUrl = "";
+  window.kaimonoRemembered = false;
+  document.body.style.overflow="hidden";
   function unb64(str){ var s=atob(str), b=new Uint8Array(s.length); for(var i=0;i<s.length;i++) b[i]=s.charCodeAt(i); return b; }
+  function unb64url(str){ var s=str.replace(/-/g,"+").replace(/_/g,"/"); return unb64(s+"===".slice((s.length+3)%4)); }
   async function verify(password, stored){
     try{
       var parts=String(stored).split("$");
       if(parts.length!==4||parts[0]!=="pbkdf2") return false;
       var key=await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
-      var bits=new Uint8Array(await crypto.subtle.deriveBits({name:"PBKDF2", hash:"SHA-256", salt:unb64(parts[2]), iterations:parseInt(parts[1],10)}, key, 256));
+      var bits=new Uint8Array(await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:unb64(parts[2]),iterations:parseInt(parts[1],10)},key,256));
       var expect=unb64(parts[3]);
       if(bits.length!==expect.length) return false;
       var diff=0; for(var i=0;i<bits.length;i++) diff|=bits[i]^expect[i];
       return diff===0;
     }catch(e){ return false; }
   }
-  var gate=document.getElementById("passGate");
-  var remembered=false;
-  try{ remembered = localStorage.getItem(KEY)===PASS_HASH; }catch(e){}
-  if(remembered){ gate.remove(); return; }
-  document.body.style.overflow="hidden";
-  function openApp(){
-    try{
-      if(document.getElementById("gateRemember").checked) localStorage.setItem(KEY, PASS_HASH);
-      else localStorage.removeItem(KEY);
-    }catch(e){}
+  function tokenBytes(){
+    if(TOKEN.slice(0,5)!=="ENC1:") throw new Error("invalid token");
+    var raw=unb64url(TOKEN.slice(5));
+    if(raw.length<45) throw new Error("invalid token");
+    return raw;
+  }
+  async function deriveGasKey(password){
+    var raw=tokenBytes();
+    var base=await crypto.subtle.importKey("raw",new TextEncoder().encode(password),"PBKDF2",false,["deriveKey"]);
+    return crypto.subtle.deriveKey({name:"PBKDF2",salt:raw.slice(0,16),iterations:200000,hash:"SHA-256"},base,{name:"AES-GCM",length:256},false,["decrypt"]);
+  }
+  async function decryptGas(key){
+    var raw=tokenBytes();
+    var plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:raw.slice(16,28)},key,raw.slice(28));
+    var url=new TextDecoder("utf-8",{fatal:true}).decode(plain).trim();
+    var parsed=new URL(url);
+    if(parsed.protocol!=="https:"||parsed.hostname!=="script.google.com"||!/^\/macros\/s\/[^/]+\/exec\/?$/.test(parsed.pathname)||parsed.username||parsed.password) throw new Error("invalid gas url");
+    return url;
+  }
+  function keyStore(action,key){
+    return new Promise(function(resolve,reject){
+      var req;
+      try{ req=indexedDB.open("kaimono_unlock_v1",1); }catch(e){ reject(e); return; }
+      req.onupgradeneeded=function(){ req.result.createObjectStore("keys"); };
+      req.onerror=function(){ reject(req.error||new Error("storage unavailable")); };
+      req.onsuccess=function(){
+        var db=req.result, tx;
+        try{
+          tx=db.transaction("keys",action==="get"?"readonly":"readwrite");
+          var store=tx.objectStore("keys");
+          var op=action==="get"?store.get("gas"):action==="put"?store.put(key,"gas"):store.delete("gas");
+          var result;
+          op.onsuccess=function(){ result=op.result; };
+          tx.oncomplete=function(){ db.close(); resolve(result); };
+          tx.onerror=tx.onabort=function(){ db.close(); reject(tx.error||new Error("storage failed")); };
+        }catch(e){ db.close(); reject(e); }
+      };
+    });
+  }
+  window.kaimonoForget = async function(){
+    try{ localStorage.removeItem(REMEMBER_KEY); localStorage.removeItem("kaimono_unlock_jwk_v1"); }catch(e){}
+    window.kaimonoRemembered=false;
+    try{ await keyStore("delete"); }catch(e){}
+  };
+  function openApp(autoUrl,remembered){
+    var mode="", manual="";
+    try{ mode=localStorage.getItem(MODE_KEY)||""; manual=localStorage.getItem(LEGACY_GAS_KEY)||""; }catch(e){}
+    window.kaimonoGasUrl=mode==="disabled"?"":mode==="manual"&&manual?manual:autoUrl;
+    window.kaimonoRemembered=remembered;
+    var lock=document.getElementById("lockBtn"); if(lock) lock.style.display=remembered?"":"none";
+    document.getElementById("gatePw").value="";
     document.body.style.overflow="";
     gate.remove();
+    resolveReady();
   }
+  var restore=(async function(){
+    var remembered=false;
+    try{ remembered=localStorage.getItem(REMEMBER_KEY)===PASS_HASH; }catch(e){}
+    if(!remembered) return false;
+    try{
+      var saved=await keyStore("get");
+      if(!saved) throw new Error("missing key");
+      var url=await decryptGas(saved);
+      openApp(url,true);
+      return true;
+    }catch(e){
+      await window.kaimonoForget();
+      document.getElementById("gateErr").textContent="自動接続の更新のため、パスワードをもう一度入力してください";
+      return false;
+    }
+  })();
+  var busy=false;
   async function tryOpen(){
-    var err=document.getElementById("gateErr");
-    err.textContent="";
-    var ok=await verify(document.getElementById("gatePw").value, PASS_HASH);
-    if(ok) openApp();
-    else err.textContent="パスワードが違います";
+    if(busy) return;
+    busy=true;
+    var button=document.getElementById("gateBtn"), err=document.getElementById("gateErr");
+    button.disabled=true;
+    try{
+      if(await restore) return;
+      err.textContent="";
+      var input=document.getElementById("gatePw"), password=input.value;
+      if(!await verify(password,PASS_HASH)){ err.textContent="パスワードが違います"; return; }
+      var key, url;
+      try{ key=await deriveGasKey(password); url=await decryptGas(key); }
+      catch(e){ err.textContent="認証できましたが、GAS接続情報を復号できません。暗号トークンをご確認ください"; return; }
+      password="";
+      var remembered=false, warning="";
+      await window.kaimonoForget();
+      if(document.getElementById("gateRemember").checked){
+        try{ await keyStore("put",key); localStorage.setItem(REMEMBER_KEY,PASS_HASH); remembered=true; }
+        catch(e){ await window.kaimonoForget(); warning="このブラウザでは自動ログインを保存できませんでした"; }
+      }
+      openApp(url,remembered);
+      if(warning && typeof toast==="function") toast(warning);
+    }finally{ button.disabled=false; busy=false; }
   }
-  document.getElementById("gateBtn").addEventListener("click", tryOpen);
-  document.getElementById("gatePw").addEventListener("keydown", function(e){ if(e.key==="Enter") tryOpen(); });
+  document.getElementById("gateBtn").addEventListener("click",tryOpen);
+  document.getElementById("gatePw").addEventListener("keydown",function(e){ if(e.key==="Enter") tryOpen(); });
 })();
 </script>
 
@@ -411,6 +497,7 @@ details.gascode pre{white-space:pre-wrap;word-break:break-all;font-size:11px;bac
   <div class="sheet">
     <button class="iconbtn x" data-close="settingsOverlay" type="button" aria-label="閉じる">✕</button>
     <h2>GAS連携設定</h2>
+    <p class="meta">ログイン後はGASに自動接続します。別のURLを使う場合のみ、ここで変更してください。</p>
     <div class="desc">Google Apps Script（ウェブアプリ）のURLを入れると、データがGoogleスプレッドシートに保存され、他の端末からも同じリストが見られます。未設定の間はこの端末の中だけに保存されます。</div>
     <div class="field"><label>GAS ウェブアプリURL</label><input id="gasUrlInput" inputmode="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off"></div>
     <div class="scanbtns">
@@ -452,7 +539,8 @@ var buyTargetId = null;
 var pendingPhotoDataUrl = null;   // 縮小済み dataURL（未アップロード）
 var pendingPhotoKeep = null;      // 編集時に既存 photoUrl を保持
 
-function gasUrl(){ try { return localStorage.getItem(GAS_KEY) || ""; } catch(e){ return ""; } }
+var gasConnectionState = null;
+function gasUrl(){ return window.kaimonoGasUrl || ""; }
 function isGas(){ return !!gasUrl(); }
 function uid(){ return "id" + Date.now().toString(36) + Math.random().toString(36).slice(2,9); }
 function todayStr(){ var d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
@@ -471,7 +559,8 @@ function loadLocal(){
 function gasGet(){
   return fetch(gasUrl() + (gasUrl().indexOf("?")>=0?"&":"?") + "action=load", { method:"GET" })
     .then(function(r){ return r.json(); })
-    .then(function(d){ if(!d || d.ok===false) throw new Error((d&&d.error)||"読み込みに失敗しました"); state={products:d.products||[],prices:d.prices||[],history:d.history||[]}; });
+    .then(function(d){ if(!d || d.ok===false) throw new Error((d&&d.error)||"読み込みに失敗しました"); state={products:d.products||[],prices:d.prices||[],history:d.history||[]}; gasConnectionState=true; })
+    .catch(function(e){ gasConnectionState=false; throw e; });
 }
 function gasPost(body){
   return fetch(gasUrl(), { method:"POST", headers:{ "Content-Type":"text/plain" }, body: JSON.stringify(body) })
@@ -518,8 +607,10 @@ function thumbHtml(url, cls){
 /* ========= 描画 ========= */
 function renderBanner(){
   var b=document.getElementById("gasStat");
-  if(isGas()){ b.textContent="● GAS連携中"; b.className="gstat"; b.title="Googleスプレッドシートに保存されています"; }
-  else { b.textContent="● ローカル保存中・GAS未接続"; b.className="gstat local"; b.title="「GAS連携設定」でURLを入れるとスプレッドシート保存できます"; }
+  if(isGas() && gasConnectionState===true){ b.textContent="● GAS連携中"; b.className="gstat"; b.title="Googleスプレッドシートに保存されています"; }
+  else if(isGas() && gasConnectionState===false){ b.textContent="● GAS接続エラー"; b.className="gstat local"; b.title="GASから読み込めませんでした"; }
+  else if(isGas()){ b.textContent="● GAS接続確認中"; b.className="gstat local"; b.title="GASに接続しています"; }
+  else { b.textContent="● ローカル保存中・GAS未接続"; b.className="gstat local"; b.title="GAS接続を解除しています"; }
 }
 function render(){
   renderBanner();
@@ -603,19 +694,13 @@ document.getElementById("tabWant").addEventListener("click", function(){ current
 document.getElementById("tabHistory").addEventListener("click", function(){ currentTab="history"; render(); });
 document.getElementById("searchInput").addEventListener("input", render);
 document.getElementById("reloadBtn").addEventListener("click", function(){ checkVersion(true); });
-/* 暗号化ページで「ずっと覚える」を使っている端末ではロックボタンを出す */
-(function(){
-  var has=false;
-  try{ has=!!localStorage.getItem("kaimono_unlock_jwk_v1")||!!localStorage.getItem("kaimono_gate_ok_v1"); }catch(e){}
-  if(has){
-    var lb=document.getElementById("lockBtn");
-    lb.style.display="";
-    lb.addEventListener("click", function(){
-      try{ localStorage.removeItem("kaimono_unlock_jwk_v1"); localStorage.removeItem("kaimono_gate_ok_v1"); }catch(e){}
-      location.reload();
-    });
-  }
-})();
+/* この端末の自動ログインを解除してロック */
+document.getElementById("lockBtn").addEventListener("click", async function(){
+  this.disabled=true;
+  await window.kaimonoForget();
+  window.kaimonoGasUrl="";
+  location.reload();
+});
 
 /* ========= 写真：縮小 ========= */
 function resizeImageFile(file){
@@ -1327,19 +1412,24 @@ var GAS_CODE = [
 document.getElementById("settingsBtn").addEventListener("click", function(){
   document.getElementById("gasUrlInput").value=gasUrl();
   document.getElementById("gasCodePre").textContent=GAS_CODE;
-  document.getElementById("gasState").textContent = isGas() ? "現在：GAS連携中です" : "現在：ローカル保存中（この端末のみ）です";
+  document.getElementById("gasState").textContent = isGas() ? (gasConnectionState===true ? "現在：GAS連携中です" : "現在：GAS接続を確認してください") : "現在：ローカル保存中（この端末のみ）です";
   openOverlay("settingsOverlay");
 });
 document.getElementById("gasSaveBtn").addEventListener("click", function(){
   var u=document.getElementById("gasUrlInput").value.trim();
   if(!u){ toast("URLを入れてください"); return; }
-  try{ localStorage.setItem(GAS_KEY, u); }catch(e){}
+  var previous=window.kaimonoGasUrl, previousState=gasConnectionState;
+  window.kaimonoGasUrl=u; gasConnectionState=null;
   toast("GASに接続しています…");
-  gasGet().then(function(){ closeOverlay("settingsOverlay"); render(); toast("GAS連携を開始しました"); })
-  .catch(function(e){ toast("接続できませんでした："+e.message); renderBanner(); });
+  gasGet().then(function(){
+    try{ localStorage.setItem(GAS_KEY,u); localStorage.setItem("kaimono_gas_mode_v1","manual"); }
+    catch(e){ toast("接続しましたが、この端末に設定を保存できませんでした"); closeOverlay("settingsOverlay"); render(); return; }
+    closeOverlay("settingsOverlay"); render(); toast("GAS連携を開始しました");
+  }).catch(function(e){ window.kaimonoGasUrl=previous; gasConnectionState=previousState; toast("接続できませんでした。URLや公開設定をご確認ください"); renderBanner(); });
 });
 document.getElementById("gasClearBtn").addEventListener("click", function(){
-  try{ localStorage.removeItem(GAS_KEY); }catch(e){}
+  try{ localStorage.removeItem(GAS_KEY); localStorage.setItem("kaimono_gas_mode_v1","disabled"); }catch(e){}
+  window.kaimonoGasUrl=""; gasConnectionState=null;
   document.getElementById("gasUrlInput").value="";
   closeOverlay("settingsOverlay"); loadAll(); toast("GAS接続を解除しました（ローカル保存に切り替え）");
 });
@@ -1487,7 +1577,7 @@ document.getElementById("pStoreDel").addEventListener("click", function(){
 });
 
 /* ========= 版数チェック（ホーム画面アプリのキャッシュ対策） ========= */
-var APP_VERSION="v15";
+var APP_VERSION="v16";
 function checkVersion(manual){
   fetch("version.json?t=" + Date.now(), {cache:"no-store"}).then(function(r){ return r.json(); }).then(function(j){
     if(j && j.version && j.version!==APP_VERSION){
@@ -1503,10 +1593,12 @@ function checkVersion(manual){
 
 /* ========= 初期化 ========= */
 document.getElementById("verLabel").textContent=APP_VERSION;
-checkVersion(false);
-loadSel();
-fillAllStoreSelects();
-loadAll();
+window.kaimonoGateReady.then(function(){
+  checkVersion(false);
+  loadSel();
+  fillAllStoreSelects();
+  loadAll();
+});
 </script>
 </body>
 </html>
