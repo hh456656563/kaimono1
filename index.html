@@ -12,6 +12,7 @@
 <!-- v5 2026-11-23: パスワード画面（ハッシュ式・手軽な式）追加 / 土台はリポジトリ版v4（写真JAN読み取り強化版） -->
 <!-- v6 2026-11-23: 一括Muse依頼ボタン / 編集画面で価格の編集・削除（updatePrice追加） / 依頼文に商品画像URLの書き戻しを追加 -->
 <!-- v7 2026-11-23: 一括依頼を選択式に（初期チェックは価格なし・未依頼のみ） / カード間隔を詰める / 商品名だけの商品の依頼文を明確化 -->
+<!-- v19 2026-12-13: フォームを開くたびにスクロールを一番上へ戻す（前回の位置が残って店舗欄から表示される不具合の修正） -->
 <!-- v18 2026-12-13: サムネイル／写真プレビューをタップで全画面拡大表示 / 画像から商品名を特定する依頼（上部一括ボタン＋編集画面ボタン、依頼文に商品IDと画像URL入り、商品名が空の場合だけ書き戻し） -->
 <!-- v17 2026-12-11: 商品追加フォームで「最初の価格」を「写真でJANを読み取る」のすぐ下へ移動 / 店名は前回選択した店をデフォルト表示（端末内保存、削除した店は除く） -->
 <!-- v15 2026-11-29: 店舗の削除を常にできるようにした（価格記録にだけある店舗や初期店舗は「登録店舗ではありません」で削除できなかった）。削除はマスタ除去＋非表示リスト入りで、選択肢から消える。再登録・再使用で戻る -->
@@ -716,7 +717,7 @@ function renderHistory(area){
 }
 
 /* ========= モーダル開閉 ========= */
-function openOverlay(id){ document.getElementById(id).classList.add("open"); }
+function openOverlay(id){ var o=document.getElementById(id); o.classList.add("open"); var sh=o.querySelector(".sheet"); if(sh) sh.scrollTop=0; }
 function closeOverlay(id){ document.getElementById(id).classList.remove("open"); }
 document.querySelectorAll("[data-close]").forEach(function(b){ b.addEventListener("click", function(){ closeOverlay(b.getAttribute("data-close")); }); });
 document.querySelectorAll(".overlay").forEach(function(o){ o.addEventListener("click", function(e){ if(e.target===o) o.classList.remove("open"); }); });
@@ -1659,7 +1660,7 @@ document.getElementById("pStoreDel").addEventListener("click", function(){
 });
 
 /* ========= 版数チェック（ホーム画面アプリのキャッシュ対策） ========= */
-var APP_VERSION="v18";
+var APP_VERSION="v19";
 function checkVersion(manual){
   fetch("version.json?t=" + Date.now(), {cache:"no-store"}).then(function(r){ return r.json(); }).then(function(j){
     if(j && j.version && j.version!==APP_VERSION){
